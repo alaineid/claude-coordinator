@@ -1,6 +1,6 @@
 {
   "name": "coordinator",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Takes a batch of tickets or an epic (Azure DevOps, Jira, GitHub or pasted). For an epic, picks the child tickets that are ready and won't conflict. Splits the work into independent groups, scores each group to pick Haiku, Sonnet, Opus or Fable and an effort level, runs the groups in parallel workers on their own git worktrees, checks the results and opens one pull request per group on GitHub or Azure DevOps Repos.",
   "author": {
     "name": "Alain Eid"

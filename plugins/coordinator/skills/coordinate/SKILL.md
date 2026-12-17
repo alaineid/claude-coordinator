@@ -251,15 +251,15 @@ Then:
 
 ## 7. Checkpoint: publish
 
-Show a results table: group, tickets, tier with the model and effort used (both, when a retry ran), branch, your build and test result, scope check, conflicts with other branches, environment steps left, status. Then ask which branches to push and open PRs for (suggest every group that passed). Draft PRs are the default; say so, and open them as ready for review only if the user asks. For groups with environment steps, also ask whether you should run them or the user will.
+Show a results table: group, tickets, tier with the model and effort used (both, when a retry ran), branch, your build and test result, scope check, conflicts with other branches, environment steps left, status. Then ask which branches to push and open PRs for (suggest every group that passed). PRs open ready for review, never as drafts. For groups with environment steps, also ask whether you should run them or the user will.
 
 If the user wants you to run environment steps, run them from that group's worktree, in the order the plan gave for steps that replace the same unit, before you push its branch. Follow the repo's rules for them (its CLAUDE.md, its scripts, any approval it asks for before a secret is read). Commit what they produce on the group's branch with the subject format, then run the build and tests again. A step that has to wait for another group's merge (step 3) doesn't run now: list it in the summary.
 
 Then, for each chosen branch:
 1. `git push -u origin <branch>`
 2. Open the PR, targeting the PR target from step 1:
-   - **GitHub**: `gh pr create --draft --base <target> --head <branch> --title "<ticket ids>: <title>" --body-file <file>`
-   - **Azure DevOps Repos**: the Azure DevOps MCP server's pull-request tools if the session has them, otherwise `az repos pr create --draft true --source-branch <branch> --target-branch <target> --title "<ticket ids>: <title>" --description <text> --org https://dev.azure.com/<org> --project <project> --repository <repo>`.
+   - **GitHub**: `gh pr create --base <target> --head <branch> --title "<ticket ids>: <title>" --body-file <file>`
+   - **Azure DevOps Repos**: the Azure DevOps MCP server's pull-request tools if the session has them (not as a draft), otherwise `az repos pr create --draft false --source-branch <branch> --target-branch <target> --title "<ticket ids>: <title>" --description <text> --org https://dev.azure.com/<org> --project <project> --repository <repo>`.
 3. PR description: each ticket with its link; what changed; how it was tested (your own run, with counts); environment steps run, and the ones left; files outside the expected list, if any; known risks or merge conflicts; and a closing line saying a coordinator worker (name the model and effort) wrote it and it needs human review.
 4. Make the PR close its tickets when it merges, with the host's own feature:
    - **GitHub issues**: a line `Fixes #<n>` for each ticket in the description. GitHub closes them only when the PR merges into the repository's default branch; if the target is another branch, say so.

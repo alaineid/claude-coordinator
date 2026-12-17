@@ -1,6 +1,6 @@
 # coordinator
 
-A Claude Code plugin that takes a batch of tickets, or an epic, and splits the work into groups that don't touch the same files. Given an epic, it picks the child tickets that are ready and won't conflict, and saves the rest for a later run. It runs each group in its own worker, all at the same time. Each worker has its own git worktree and branch. It runs on Haiku, Sonnet, Opus or Fable at an effort level picked from a score of the group's size, clarity, risk, novelty, test coverage and difficulty. The coordinator checks every result itself. After you approve, it opens one draft pull request per group.
+A Claude Code plugin that takes a batch of tickets, or an epic, and splits the work into groups that don't touch the same files. Given an epic, it picks the child tickets that are ready and won't conflict, and saves the rest for a later run. It runs each group in its own worker, all at the same time. Each worker has its own git worktree and branch. It runs on Haiku, Sonnet, Opus or Fable at an effort level picked from a score of the group's size, clarity, risk, novelty, test coverage and difficulty. The coordinator checks every result itself. After you approve, it opens one pull request per group, ready for review.
 
 ## Where it works
 
@@ -62,7 +62,7 @@ What happens:
 4. **You approve the plan.** Nothing starts before that. Approving it also lets the coordinator move the tickets to started and set up the PRs to close them (see "Ticket states").
 5. **Workers:** each group gets a worker in its own worktree and branch, up to `--parallel` at once. Branches follow your repo's naming rule if its CLAUDE.md or CONTRIBUTING sets one, else `coord/<ticket>-<title>`. As each worker starts, its tickets move to started.
 6. **Checks:** the coordinator confirms every branch's commits, reruns the build and tests itself, and reads the diff. It also checks the branch stayed in its files and doesn't conflict with the others. A group that fails gets one retry, one tier up.
-7. **You choose what to publish.** If you want, it runs the shared-environment steps first. Then it pushes the branches you pick and opens draft PRs that link the tickets and close them on merge.
+7. **You choose what to publish.** If you want, it runs the shared-environment steps first. Then it pushes the branches you pick and opens PRs, ready for review, that link the tickets and close them on merge.
 8. **Summary:** one line per group, with how each ticket will close and any environment steps still to run. It offers to post the PR links on the tickets, to move tickets of failed groups back, and to remove the worktrees.
 
 ## Sessions instead of subagents
