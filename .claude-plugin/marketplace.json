@@ -1,0 +1,14 @@
+{
+  "name": "claude-coordinator",
+  "description": "A coordinator plugin that runs batches of tickets in parallel Claude Code workers.",
+  "owner": {
+    "name": "Alain Eid"
+  },
+  "plugins": [
+    {
+      "name": "coordinator",
+      "source": "./plugins/coordinator",
+      "description": "Run a batch of tickets in parallel workers, each on its own worktree and branch, with the model picked by difficulty, and open one PR per group."
+    }
+  ]
+}

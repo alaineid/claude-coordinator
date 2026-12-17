@@ -1,0 +1,9 @@
+{
+  "name": "coordinator",
+  "version": "0.1.0",
+  "description": "Takes a batch of tickets (Azure DevOps, Jira, GitHub or pasted), splits them into independent groups, runs each group in a parallel worker on its own git worktree with Sonnet or Opus picked by difficulty, checks the results and opens one pull request per group on GitHub or Azure DevOps Repos.",
+  "author": {
+    "name": "Alain Eid"
+  },
+  "keywords": ["coordination", "parallel", "tickets", "azure-devops", "jira", "github", "worktree", "subagents"]
+}
