@@ -61,7 +61,7 @@ What happens:
 4. **You approve the plan.** Nothing starts before that. Approving it also lets the coordinator move the tickets to started and set up the PRs to close them (see "Ticket states").
 5. **Workers:** each group gets a worker in its own worktree and branch, up to `--parallel` at once. Branches follow your repo's naming rule if its CLAUDE.md or CONTRIBUTING sets one, else `coord/<ticket>-<title>`. As each worker starts, its tickets move to started.
 6. **Checks:** the coordinator confirms every branch's commits, reruns the build and tests itself, and reads the diff. It also checks the branch stayed in its files and doesn't conflict with the others. A group that fails gets one retry, one tier up.
-7. **You choose what to publish.** If you want, it runs the shared-environment steps first, one group at a time. Then it pushes the branches you pick and opens draft PRs that link the tickets and close them on merge.
+7. **You choose what to publish.** If you want, it runs the shared-environment steps first. Then it pushes the branches you pick and opens draft PRs that link the tickets and close them on merge.
 8. **Summary:** one line per group, with how each ticket will close and any environment steps still to run. It offers to post the PR links on the tickets, to move tickets of failed groups back, and to remove the worktrees.
 
 ## Ticket states
@@ -81,7 +81,7 @@ GitHub, and the Azure Boards app on GitHub, close on merge only into the default
 
 Some tickets need steps outside the repository: deploying or registering to a DEV or test environment, exporting from it, testing against it, or reading its secrets. Workers never take those steps, even when the repo's CLAUDE.md says to. Other people use the same environment, and two workers deploying at once overwrite each other. A worker builds and tests locally, then lists the steps it left.
 
-So two groups that deploy to the same place still build side by side. Their environment steps run later, one group at a time, and only if you say so at the publish step. When a step produces files that get committed, such as a solution export, the second group's step waits until the first group is merged, so its export includes that work. The plan and the summary list every such step.
+Those steps run after the publish step, only if you say so. Sharing an environment is not a conflict: groups that change different units in it, such as a table each or a Function App each, deploy in any order. Order matters only when two groups replace the same unit, such as one plug-in assembly, one solution or one app bundle. Each branch holds only its own work, so the second deploy removes the first group's work from the environment. Those groups still build side by side, but their deploys run one at a time, each checked before the next. When a step produces files that get committed, such as a solution export, the second group's step waits until the first group is merged, so its export includes both. The plan and the summary list every such step.
 
 ## Epics
 
@@ -168,7 +168,7 @@ To change the rubric, the thresholds or the model for a tier, edit step 3 of `sk
 - Change anything before you approve the plan: until then it only reads. No installs, edits or branches. If a tool the tests need is missing, the plan says so.
 - Push or open a PR before you say which branches to publish.
 - Change a ticket beyond what the approved plan lists (started when work begins, closed on merge) without your yes.
-- Let a worker deploy to, export from, test against or read secrets for a shared environment. Those steps run only with your yes, one group at a time.
+- Let a worker deploy to, export from, test against or read secrets for a shared environment. Those steps run only with your yes.
 - Put secrets in a worker brief, a command line, a commit or a PR.
 
 ## Good to know
