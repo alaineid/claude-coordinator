@@ -1,6 +1,6 @@
 # claude-coordinator
 
-A Claude Code plugin marketplace with one plugin, **coordinator**. It runs a batch of tickets (Azure DevOps, Jira, GitHub or pasted) in parallel workers. Each worker has its own git worktree and branch, and the model is picked by difficulty. It opens one draft pull request per group on GitHub or Azure DevOps Repos.
+A Claude Code plugin marketplace with one plugin, **coordinator**. It runs a batch of tickets (Azure DevOps, Jira, GitHub or pasted) in parallel workers. Given an epic, it picks the child tickets that are ready and won't conflict. Each worker has its own git worktree and branch, and the model is picked by difficulty. It opens one draft pull request per group on GitHub or Azure DevOps Repos.
 
 Install from GitHub (the repository is private, so this uses your own SSH access to it):
 
@@ -12,7 +12,7 @@ claude plugin marketplace add git@github.com:alaineid/claude-coordinator.git
 claude plugin install coordinator@claude-coordinator
 ```
 
-Then, in a session opened in your repository: `/coordinator:coordinate <tickets>`.
+Then, in a session opened in your repository: `/coordinator:coordinate <tickets>`, `/coordinator:coordinate <epic>`, or just `/coordinator:coordinate` to use the epic or tickets already in the conversation.
 
 To work on the plugin from a local clone instead, add the clone's folder as the marketplace: `claude plugin marketplace add /path/to/claude-coordinator`.
 

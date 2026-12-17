@@ -8,7 +8,7 @@
     {
       "name": "coordinator",
       "source": "./plugins/coordinator",
-      "description": "Run a batch of tickets in parallel workers, each on its own worktree and branch, with the model picked by difficulty, and open one PR per group."
+      "description": "Run a batch of tickets, or the ready tickets of an epic, in parallel workers, each on its own worktree and branch, with the model picked by difficulty, and open one PR per group."
     }
   ]
 }

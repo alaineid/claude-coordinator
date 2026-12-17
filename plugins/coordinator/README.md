@@ -1,6 +1,6 @@
 # coordinator
 
-A Claude Code plugin that takes a batch of tickets and splits them into groups that don't touch the same files. It runs each group in its own worker, all at the same time. Each worker has its own git worktree and branch. It runs on Haiku, Sonnet, Opus or Fable at an effort level picked from a score of the group's size, clarity, risk, novelty, test coverage and difficulty. The coordinator checks every result itself. After you approve, it opens one draft pull request per group.
+A Claude Code plugin that takes a batch of tickets, or an epic, and splits the work into groups that don't touch the same files. Given an epic, it picks the child tickets that are ready and won't conflict, and saves the rest for a later run. It runs each group in its own worker, all at the same time. Each worker has its own git worktree and branch. It runs on Haiku, Sonnet, Opus or Fable at an effort level picked from a score of the group's size, clarity, risk, novelty, test coverage and difficulty. The coordinator checks every result itself. After you approve, it opens one draft pull request per group.
 
 ## Where it works
 
@@ -40,10 +40,14 @@ Open a session in the repository the tickets are for, check out the branch to st
 /coordinator:coordinate #42 #57 --base develop --cap heavy
 /coordinator:coordinate my active bugs in the current sprint
 /coordinator:coordinate tickets.md
+/coordinator:coordinate AB#4512
+/coordinator:coordinate PROJ-80 --max 5
+/coordinator:coordinate
 ```
 
-You can also paste ticket text after the command.
+You can also paste ticket text after the command. `AB#4512` and `PROJ-80` are epics here. The bare command uses the epic or tickets you've been discussing in the session. See "Epics" below.
 
+- `--max N`: the most tickets in one run (default 8 for an epic, no limit for a list of tickets).
 - `--parallel N`: the most workers running at once (default 4).
 - `--cap <tier>`: the highest tier any group may get, `light`, `standard`, `heavy` or `max` (default `max`). For example, `--cap heavy` never uses Fable.
 - `--base <branch>`: the branch the work starts from and the PRs target (default: the branch checked out).
@@ -51,13 +55,39 @@ You can also paste ticket text after the command.
 What happens:
 
 1. **Preflight:** checks the repository and the base branch. Works out the git host from the `origin` remote, and finds the build and test commands.
-2. **Tickets:** loads each ticket from its tracker.
-3. **Triage:** finds the files each ticket will change. Groups tickets that share files or depend on each other, then scores each group and picks its tier, model and effort. Tickets too vague to build, or that need a decision, are left out with a reason.
+2. **Tickets:** loads each ticket from its tracker. For an epic, it loads the epic's child tickets and their dependencies.
+3. **Triage:** for an epic, picks the wave of tickets to run (see "Epics"). Finds the files each ticket will change. Groups tickets that share files or depend on each other, then scores each group and picks its tier, model and effort. Tickets too vague to build, or that need a decision, are left out with a reason.
 4. **You approve the plan.** Nothing starts before that.
 5. **Workers:** each group gets a worker in its own worktree and branch (`coord/<ticket>-<title>`), up to `--parallel` at once.
 6. **Checks:** the coordinator confirms every branch's commits, reruns the build and tests itself, and reads the diff. It also checks the branch stayed in its files and doesn't conflict with the others. A group that fails gets one retry, one tier up.
 7. **You choose what to publish.** It pushes the branches you pick and opens draft PRs that link the tickets.
 8. **Summary:** one line per group. It offers to post the PR links on the tickets and to remove the worktrees.
+
+## Epics
+
+Give it one epic and it works out which of the epic's tickets to run now. A single item counts as an epic when it has child tickets:
+
+| Tracker | Epic | Its tickets | "Waits on" comes from |
+|---|---|---|---|
+| Azure DevOps | An Epic or Feature | Child User Stories, PBIs and Bugs (through Features, for an Epic) | Predecessor links |
+| Jira | An Epic | Issues with `parent = KEY` (`"Epic Link" = KEY` on Server or Data Center) | "is blocked by" links |
+| GitHub | An issue with sub-issues or a task list of issues, or a milestone | The sub-issues, linked issues or milestone issues | "Blocked by" relationships |
+| Pasted | Epic text that lists its tickets | Those tickets | The text |
+
+On any tracker, "depends on #12" or "blocked by PROJ-7" in a ticket's text counts too.
+
+From the epic's tickets it picks a **wave**:
+
+1. **Sets aside** tickets that are done, in progress under someone else, already in a branch or PR from an earlier run, waiting on a ticket that isn't done, or too vague to build.
+2. **Takes the rest in the epic's order** (backlog order, rank, or sub-issue order) and finds the files each one will change.
+3. **Adds each one to the wave** if its files don't overlap the wave's. A ticket that needs another wave ticket's change joins that ticket's group. Any other ticket that overlaps waits for a later wave, and the plan says why ("overlaps PROJ-12 in `src/auth/session.ts`").
+4. **Stops** at `--max` tickets (8 by default).
+
+The plan lists the wave, then every ticket that waits or was set aside, with its reason. You can move tickets in or out before anything starts.
+
+When this wave's PRs are merged, pull the base and run the same command again for the next wave. Work merged into the base counts as done even before the tracker catches up, so tickets that waited on it become ready.
+
+With no argument, `/coordinator:coordinate` uses the session's conversation: the epic or tickets you've been discussing. It says which one it picked, or asks if it isn't clear.
 
 ## Ticket sources and git hosts
 
@@ -67,7 +97,7 @@ The plugin uses the first tool available in your session:
 |---|---|
 | Azure DevOps work items | An Azure DevOps MCP server, else `az boards` (the `azure-devops` extension for `az`) |
 | Jira issues | An Atlassian or Jira MCP server, else `acli` or `jira` (jira-cli) |
-| GitHub issues | `gh` |
+| GitHub issues | `gh` (a recent version for sub-issues and "blocked by"; older ones fall back to `gh api`) |
 | PRs on GitHub | `gh` |
 | PRs on Azure DevOps Repos | An Azure DevOps MCP server, else `az repos` |
 
@@ -115,6 +145,7 @@ To change the rubric, the thresholds or the model for a tier, edit step 3 of `sk
 ## What it never does
 
 - Push to the base branch, merge a PR, force-push, delete a branch or rewrite history.
+- Change anything before you approve the plan: until then it only reads. No installs, edits or branches. If a tool the tests need is missing, the plan says so.
 - Push or open a PR before you say which branches to publish.
 - Change a ticket (state, fields, comments) without your yes.
 - Put secrets in a worker brief, a command line, a commit or a PR.
