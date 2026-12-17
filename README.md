@@ -14,8 +14,27 @@ claude plugin install coordinator@claude-coordinator
 
 Then, in a session opened in your repository: `/coordinator:coordinate <tickets>`.
 
-To get changes you've pushed, run `claude plugin marketplace update claude-coordinator`, then start a new session.
-
 To work on the plugin from a local clone instead, add the clone's folder as the marketplace: `claude plugin marketplace add /path/to/claude-coordinator`.
+
+## Releasing a change
+
+Claude Code updates an installed plugin only when its version number changes. A push that keeps the same `version` reaches no one.
+
+1. Raise `"version"` in `plugins/coordinator/.claude-plugin/plugin.json` (for example from `0.1.0` to `0.1.1`). Commit and push.
+2. On each machine that uses the plugin, refresh the marketplace:
+
+   ```bash
+   claude plugin marketplace update claude-coordinator
+   ```
+
+3. Then update the installed copy:
+
+   ```bash
+   claude plugin update coordinator@claude-coordinator
+   ```
+
+4. Start a new session, or run `/reload-plugins` in an open one.
+
+Steps 2 and 3 can run on their own: in `/plugin` → Marketplaces → claude-coordinator, turn on auto-update. Claude Code then checks a few minutes into each interactive session. You still raise the version number for each change.
 
 See [plugins/coordinator/README.md](plugins/coordinator/README.md) for how it works, the ticket sources and git hosts it supports, and how to change the tiers.
