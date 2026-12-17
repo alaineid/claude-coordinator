@@ -50,18 +50,38 @@ You can also paste ticket text after the command. `AB#4512` and `PROJ-80` are ep
 - `--max N`: the most tickets in one run (default 8 for an epic, no limit for a list of tickets).
 - `--parallel N`: the most workers running at once (default 4).
 - `--cap <tier>`: the highest tier any group may get, `light`, `standard`, `heavy` or `max` (default `max`). For example, `--cap heavy` never uses Fable.
-- `--base <branch>`: the branch the work starts from and the PRs target (default: the branch checked out).
+- `--base <branch>`: the branch the work starts from (default: the branch checked out).
+- `--target <branch>`: the branch the PRs go to. By default: the branch your CLAUDE.md or CONTRIBUTING names, else `--base`, else the checked-out branch if work gets merged into it (the default branch, `develop`, `release/*`), else the default branch. A session or feature branch such as `claude/…` is never a target.
 
 What happens:
 
-1. **Preflight:** checks the repository and the base branch. Works out the git host from the `origin` remote, and finds the build and test commands.
-2. **Tickets:** loads each ticket from its tracker. For an epic, it loads the epic's child tickets and their dependencies.
-3. **Triage:** for an epic, picks the wave of tickets to run (see "Epics"). Finds the files each ticket will change. Groups tickets that share files or depend on each other, then scores each group and picks its tier, model and effort. Tickets too vague to build, or that need a decision, are left out with a reason.
-4. **You approve the plan.** Nothing starts before that.
-5. **Workers:** each group gets a worker in its own worktree and branch (`coord/<ticket>-<title>`), up to `--parallel` at once.
+1. **Preflight:** checks the repository, the base branch and the PR target. Works out the git host from the `origin` remote, and finds the build and test commands.
+2. **Tickets:** loads each ticket from its tracker. For an epic, it loads the epic's child tickets and their dependencies. A ticket that already has a branch or open PR is in flight, whatever the branch's naming scheme: it looks for the ticket's id in branch names, PRs and linked work.
+3. **Triage:** for an epic, picks the wave of tickets to run (see "Epics"). Finds the files each ticket will change, and the steps it needs in a shared environment (see "Shared environments"). Groups tickets that share files or depend on each other, then scores each group and picks its tier, model and effort. Tickets too vague to build, or that need a decision, are left out with a reason.
+4. **You approve the plan.** Nothing starts before that. Approving it also lets the coordinator move the tickets to started and set up the PRs to close them (see "Ticket states").
+5. **Workers:** each group gets a worker in its own worktree and branch, up to `--parallel` at once. Branches follow your repo's naming rule if its CLAUDE.md or CONTRIBUTING sets one, else `coord/<ticket>-<title>`. As each worker starts, its tickets move to started.
 6. **Checks:** the coordinator confirms every branch's commits, reruns the build and tests itself, and reads the diff. It also checks the branch stayed in its files and doesn't conflict with the others. A group that fails gets one retry, one tier up.
-7. **You choose what to publish.** It pushes the branches you pick and opens draft PRs that link the tickets.
-8. **Summary:** one line per group. It offers to post the PR links on the tickets and to remove the worktrees.
+7. **You choose what to publish.** If you want, it runs the shared-environment steps first, one group at a time. Then it pushes the branches you pick and opens draft PRs that link the tickets and close them on merge.
+8. **Summary:** one line per group, with how each ticket will close and any environment steps still to run. It offers to post the PR links on the tickets, to move tickets of failed groups back, and to remove the worktrees.
+
+## Ticket states
+
+When a group's worker starts, the coordinator moves its tickets to the tracker's started state. Each PR is set up to close its tickets when it merges. The plan lists both, and approving the plan approves them. Tickets already started or further along stay as they are.
+
+| Tracker | Started | Closed on merge |
+|---|---|---|
+| Azure DevOps, PR on Azure DevOps Repos | The type's In Progress state (Active, Committed, In Progress or Doing) | Work items linked to the PR, with "transition work items" set for completion |
+| Azure DevOps, PR on GitHub | Same | `Fixes AB#123` in the PR (the Azure Boards app moves it) |
+| Jira | The "In Progress" transition | Only if your site has an automation rule for merged PRs; otherwise by hand |
+| GitHub Issues | No started state; nothing changes | `Fixes #123` in the PR |
+
+GitHub, and the Azure Boards app on GitHub, close on merge only into the default branch. If your repo's CLAUDE.md sets its own way, such as a `Developed: #123` line in the PR or a state name, the coordinator follows that.
+
+## Shared environments
+
+Some tickets need steps outside the repository: deploying or registering to a DEV or test environment, exporting from it, testing against it, or reading its secrets. Workers never take those steps, even when the repo's CLAUDE.md says to. Other people use the same environment, and two workers deploying at once overwrite each other. A worker builds and tests locally, then lists the steps it left.
+
+So two groups that deploy to the same place still build side by side. Their environment steps run later, one group at a time, and only if you say so at the publish step. When a step produces files that get committed, such as a solution export, the second group's step waits until the first group is merged, so its export includes that work. The plan and the summary list every such step.
 
 ## Epics
 
@@ -78,7 +98,7 @@ On any tracker, "depends on #12" or "blocked by PROJ-7" in a ticket's text count
 
 From the epic's tickets it picks a **wave**:
 
-1. **Sets aside** tickets that are done, in progress under someone else, already in a branch or PR from an earlier run, waiting on a ticket that isn't done, or too vague to build.
+1. **Sets aside** tickets that are done, in progress under someone else, already in a branch or PR, waiting on a ticket that isn't done, or too vague to build.
 2. **Takes the rest in the epic's order** (backlog order, rank, or sub-issue order) and finds the files each one will change.
 3. **Adds each one to the wave** if its files don't overlap the wave's. A ticket that needs another wave ticket's change joins that ticket's group. Any other ticket that overlaps waits for a later wave, and the plan says why ("overlaps PROJ-12 in `src/auth/session.ts`").
 4. **Stops** at `--max` tickets (8 by default).
@@ -129,7 +149,7 @@ Rules that override the total:
 - Light only for changes that leave what the code does unchanged (docs, copy, config values, renames, typos), with size, clarity and risk all 0. Haiku never gets a behavior change, or anything ambiguous or risky.
 - Risk 2 means at least Heavy. Risk 2 with clarity 2 means Max.
 - Max is for broad or open-ended work. Small but hard work (size and clarity below 2) gets Heavy at one step more effort instead of Fable.
-- Effort goes up one step (to at most `xhigh`) when clarity or the test safety net scores 2.
+- Effort goes up one step (to at most `xhigh`) when clarity or the test safety net scores 2, except on Fable: it stays at `high`, since its gains above `high` are uneven. The plan says when you might raise a Fable group to `xhigh`.
 - `max` effort is never chosen automatically. Set it on a group at the plan checkpoint if you want it.
 - `--cap` is the ceiling. A capped group is marked in the plan.
 - A failed group is retried once, one tier up. A Light worker that finds the work isn't mechanical stops and asks for a bigger model.
@@ -147,13 +167,14 @@ To change the rubric, the thresholds or the model for a tier, edit step 3 of `sk
 - Push to the base branch, merge a PR, force-push, delete a branch or rewrite history.
 - Change anything before you approve the plan: until then it only reads. No installs, edits or branches. If a tool the tests need is missing, the plan says so.
 - Push or open a PR before you say which branches to publish.
-- Change a ticket (state, fields, comments) without your yes.
+- Change a ticket beyond what the approved plan lists (started when work begins, closed on merge) without your yes.
+- Let a worker deploy to, export from, test against or read secrets for a shared environment. Those steps run only with your yes, one group at a time.
 - Put secrets in a worker brief, a command line, a commit or a PR.
 
 ## Good to know
 
 - Workers start from the last commit on the base branch, so they don't see uncommitted changes. The coordinator warns you about them.
-- Workers read your CLAUDE.md files like any session, so your rules apply to them, such as building with zero warnings before a commit.
+- Workers read your CLAUDE.md files like any session, so your rules apply to them, such as building with zero warnings before a commit. Two kinds of rules are left to the coordinator: changes to tickets, and steps in a shared environment.
 - "No conflicts" is a prediction from the files the coordinator expects each ticket to change. If two branches end up touching the same file, the coordinator reports whether they conflict.
 - Claude Code keeps a worktree that has changes until its periodic cleanup. The coordinator offers to remove the ones it pushed. Their branches stay.
 - Every worker is a full session's worth of usage, and Fable workers cost the most. `--parallel`, `--cap` and the plan checkpoint are how you control that.
