@@ -41,7 +41,7 @@ Open a session in the repository the tickets are for, check out the branch to st
 /coordinator:coordinate my active bugs in the current sprint
 /coordinator:coordinate tickets.md
 /coordinator:coordinate AB#4512
-/coordinator:coordinate PROJ-80 --max 5
+/coordinator:coordinate PROJ-80 --max 5 --sessions
 /coordinator:coordinate
 ```
 
@@ -52,6 +52,7 @@ You can also paste ticket text after the command. `AB#4512` and `PROJ-80` are ep
 - `--cap <tier>`: the highest tier any group may get, `light`, `standard`, `heavy` or `max` (default `max`). For example, `--cap heavy` never uses Fable.
 - `--base <branch>`: the branch the work starts from (default: the branch checked out).
 - `--target <branch>`: the branch the PRs go to. By default: the branch your CLAUDE.md or CONTRIBUTING names, else `--base`, else the checked-out branch if work gets merged into it (the default branch, `develop`, `release/*`), else the default branch. A session or feature branch such as `claude/…` is never a target.
+- `--sessions`: run each group as its own Claude Code session that you can open, watch and type into, instead of a subagent. See "Sessions instead of subagents".
 
 What happens:
 
@@ -63,6 +64,20 @@ What happens:
 6. **Checks:** the coordinator confirms every branch's commits, reruns the build and tests itself, and reads the diff. It also checks the branch stayed in its files and doesn't conflict with the others. A group that fails gets one retry, one tier up.
 7. **You choose what to publish.** If you want, it runs the shared-environment steps first. Then it pushes the branches you pick and opens draft PRs that link the tickets and close them on merge.
 8. **Summary:** one line per group, with how each ticket will close and any environment steps still to run. It offers to post the PR links on the tickets, to move tickets of failed groups back, and to remove the worktrees.
+
+## Sessions instead of subagents
+
+By default each worker is a subagent. You see it only through the coordinator, but it can run on any model and effort, works the same in the CLI and the desktop app, and the coordinator gets its report back to check, retry once a tier up and publish in the same run.
+
+With `--sessions`, each group runs as its own session instead, so you can watch and steer it:
+
+| Where you run it | Each group runs as | Limits |
+|---|---|---|
+| Claude desktop app | A session in the sidebar, in its own worktree | Only on the coordinator's model family or a cheaper one, at or below its effort. A group that needs more (Fable, say, under an Opus coordinator) runs as a subagent, and the plan says so. |
+| A terminal with tmux | A `claude` session in its own tmux window. If you're not already in tmux, the coordinator starts a detached tmux session and tells you to `tmux attach -t coord-<repo>`. | None on model or effort. Tell the coordinator when they're done. |
+| A terminal without tmux | A command per group for you to run | The same. |
+
+Each session asks for permissions like any session, so one may be waiting on you rather than working. Sessions aren't retried automatically. For a group that fails, the coordinator offers to send the failure to its session, and you can switch that session to a bigger model first.
 
 ## Ticket states
 

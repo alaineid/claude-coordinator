@@ -1,7 +1,7 @@
 ---
 name: coordinate
 description: Coordinate a batch of tickets (Azure DevOps work items, Jira issues, GitHub issues or pasted text), or an epic, from which it picks the open child tickets that are ready and can be built side by side without conflicts. With no input, it uses the epic or tickets from the conversation. Splits the work into independent groups, scores each group's difficulty and risk to pick Haiku, Sonnet, Opus or Fable and an effort level, runs each group in a parallel worker on its own git worktree and branch, checks every result, then opens one pull request per group on GitHub or Azure DevOps Repos after the user approves. Moves tickets to their started state when work begins, and sets up each PR to close its tickets when it merges. Workers never touch shared environments; their deploy steps run only with the user's yes, in order where two groups replace the same deployed unit. Runs only when the user types /coordinator:coordinate.
-argument-hint: [an epic | ticket ids, URLs, a query, a file or pasted tickets | nothing, to use this conversation] [--max N] [--parallel N] [--cap light|standard|heavy|max] [--base <branch>]
+argument-hint: [an epic | ticket ids, URLs, a query, a file or pasted tickets | nothing, to use this conversation] [--max N] [--parallel N] [--cap light|standard|heavy|max] [--base <branch>] [--target <branch>] [--sessions]
 disable-model-invocation: true
 model: opus
 ---
@@ -18,6 +18,7 @@ Options that may appear in the input:
 - `--cap <tier>`: the highest tier any group may get: `light`, `standard`, `heavy` or `max`. Default `max` (no cap).
 - `--base <branch>`: the branch the work starts from. Default: the branch checked out now.
 - `--target <branch>`: the branch the PRs go to. Default: worked out in step 1.
+- `--sessions`: run each group as its own Claude Code session that the user can open, watch and type into, instead of a subagent. See step 5.
 
 There are two checkpoints where you stop and wait for the user: the plan (step 4) and publishing (step 7). Never skip either, even when the work looks obvious.
 
@@ -171,11 +172,14 @@ Before any worker starts, send the plan to the user as a message of its own: vis
 - The base branch and commit, the build and test commands, how many workers run at once, and the cap if one is set.
 - Where PRs would go: the host (GitHub, Azure DevOps Repos, or none) and the target branch, with any commits between the base and the target (step 1). Nothing is pushed until the user says so at the end.
 - Each group's environment steps (step 3): what they are, which replace the same unit as another group's and so must run in order or wait for its merge, and that they run only after the publish checkpoint, with the user's yes.
+- With `--sessions`: how each group will run (a desktop app session, a terminal session, or a subagent because its model or effort is above what a desktop app session can get), and that sessions aren't retried automatically.
 - The tracker changes the go-ahead allows: when a group's worker starts, its tickets move to their tracker's started state (name the state), and the PRs will close them when they merge (say how, per tracker; see step 7). Tickets already in a started or later state stay as they are.
 
 Ask the user to approve, change (move a ticket, change a group's tier, model or effort, including `max` effort; drop a ticket) or stop. Do not start any worker before an explicit go-ahead. The go-ahead covers workers editing files and committing on their own branches in their own worktrees, and the tracker changes listed in the plan. It does not cover pushing, PRs, environment steps, or any other change to the tickets.
 
 ## 5. Start the workers
+
+Each worker is a subagent, as below. With `--sessions`, each group runs as its own session instead: see "Sessions mode" at the end of this step.
 
 For each group, call the Agent tool with:
 - `subagent_type`: `coordinator:worker`
@@ -212,6 +216,23 @@ When you start a group's worker, move each of its tickets to its tracker's start
 - **GitHub issues and pasted tickets:** there is no started state. Change nothing.
 
 If the repo's CLAUDE.md names the state to use, use that one. If a change fails, say so and go on: the worker doesn't depend on it.
+
+### Sessions mode (`--sessions`)
+
+Each group runs as its own Claude Code session, which the user can open, watch and type into, instead of a subagent only you can see. The session gets the worker's instructions and its brief as its first message: the body of `agents/worker.md` from this plugin, without its frontmatter, then the brief above. `agents/worker.md` is two folders up from this skill's base directory; the installed copy is also under `~/.claude/plugins/cache/claude-coordinator/coordinator/<version>/agents/`.
+
+How you start the sessions depends on where you run:
+- **Claude desktop app** (you have the `start_session` tool; it may be listed as deferred, so load it first): call it once per group with `initiation: "user_asked"` (passing `--sessions` is the user asking), `context: "fresh"`, `use_worktree: true`, `source_branch: <base>`, `branch_name: <the group's id>`, `title: "<group> [<tier>]: <short title>"`, `model` (the model's id or alias), `effort`, `prompt`: the worker instructions and the brief, and `background`: the batch or epic in two or three sentences, and that a coordinator will check the result. Before each call, write a bold title line and one sentence on what it will do. The tool starts a session only on your own model family or a cheaper one, at or below your own effort, and silently lowers anything higher. So a group whose model or effort is above yours runs as a subagent instead, and the plan says so. If you can't tell your own effort, say so in the plan and let the user choose.
+- **A terminal with tmux** (`command -v tmux` finds it): write each group's first message to a file in a new folder (`mktemp -d "${TMPDIR:-/tmp}/coordinator.XXXXXX"`), ending it with "Also save your final report as `<folder>/<group>.report.md`." Each group's command, run from the repo's top folder, is `claude --model <model> --effort <effort> --worktree <group> --add-dir <folder> -- "Read <folder>/<group>.md and do the task."` (the `--` stops `--add-dir` from taking the prompt as another folder). Any model and effort work here.
+  - Inside tmux (`$TMUX` is set): open a window per group in the current tmux session: `tmux new-window -d -n <group> -c <repo top folder> '<command>'`.
+  - Otherwise: start a detached tmux session named `coord-<repo name>` with the first group (`tmux new-session -d -s <name> -n <group> -c <repo top folder> '<command>'`), and add a window for each other group (`tmux new-window -d -t <name> -n <group> -c <repo top folder> '<command>'`). Tell the user to run `tmux attach -t <name>` in a terminal of their own to watch and type into them (Ctrl-b then a window number switches windows; Ctrl-b then d leaves them running).
+- **A terminal without tmux:** write the files the same way, and give the user each group's command to run in a terminal of their own.
+
+The tracker changes above happen when each session starts. At most `--parallel` sessions run at once.
+
+Then stop and wait; don't poll. In the desktop app, the app brings you each session's final message once none of them is still working; start any groups still waiting then (if the app refuses a start, offer it as a card instead). In a terminal, ask the user to tell you when the sessions are done, then read the report files. A terminal session stops at once with "Workspace trust not yet accepted" when Claude Code has never been run in the repo's folder: ask the user to run `claude` there once and accept, then start it again. Each session asks for permissions as any session does, so a session may be waiting on the user rather than working.
+
+Check every result as in step 6. Sessions mode doesn't retry on its own: the user can see and steer each session. For a group that failed, say what failed, and offer to send that to its session (in the desktop app, `SendMessage` to the session's id) so it can continue; the user can switch the session to a bigger model first.
 
 ## 6. Check every result
 
@@ -258,7 +279,7 @@ If the host is none, or no tool can open the PR, leave the branch local and give
 - In epic mode, say what comes next: the tickets waiting for a later wave, and that once this wave's PRs are merged and the base is pulled, running `/coordinator:coordinate <epic>` again picks the next wave. It counts merged work as done, even before the tracker is updated.
 - Tickets you moved to started whose group failed, or that the user chose not to publish, are now marked as being worked on. List them and offer to move them back.
 - Offer, without doing it unasked: to post each PR link as a comment on its ticket. It writes to the user's tracker, so do it only after a yes.
-- List the worktrees still on disk (`git worktree list`) and offer to remove the ones whose branches were pushed. Removing a worktree keeps its branch.
+- List the worktrees still on disk (`git worktree list`) and offer to remove the ones whose branches were pushed. Removing a worktree keeps its branch. In sessions mode, leave a session's worktree to its session: in the desktop app, offer to archive the sessions instead; in a terminal, Claude Code asks about the worktree when the user ends the session.
 
 ## Rules
 
