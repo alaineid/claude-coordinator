@@ -246,7 +246,7 @@ After each run, the coordinator writes one line per group to `.git/coordinator/o
 
 ## Chat routing
 
-Outside the coordinator, the plugin routes each prompt of the main chat. A short Haiku call (well under a cent) reads your prompt and the start of the last reply, and picks the model and effort by the same rules the coordinator uses for workers: Haiku for answers and edits that need no judgment, Sonnet for most real work, Opus when the hard part is judgment. Risky work (credentials, migrations, concurrency, public APIs, payments) gets at least Sonnet at high effort. The status line shows the route and why, such as `route: Sonnet high · fix one function`.
+Outside the coordinator, the plugin routes each prompt of the main chat. A short Haiku call (well under a cent) reads your prompt and the start of the last reply, and picks the model and effort by the same rules the coordinator uses for workers: Haiku for answers and edits that need no judgment, Sonnet for most real work, Opus when the hard part is judgment. Risky work (credentials, migrations, concurrency, public APIs, payments) gets at least Sonnet at high effort. The status line shows the route and why, such as `route: Sonnet high · fix one function`. When the route runs on a different model from the one the app footer shows, it says so, as in `route: Haiku low (app: Opus) · quick question`. The footer is the app's own setting, which a plugin can only read.
 
 | You type | What runs |
 |---|---|

@@ -241,8 +241,10 @@ function show($: EngineInterface, text: string | undefined): void {
   $.ui.status(text === undefined ? undefined : `route: ${text}`)
 }
 
-function describe(r: Route, effort: Effort | undefined, kept?: string): string {
-  return `${NAME[r.family]}${effort ? ` ${effort}` : ''}${kept ? ` (${kept})` : ''}${r.why ? ` · ${r.why}` : ''}`
+// `app` is the family the footer shows; it is named only when the route runs on another one.
+function describe(r: Route, effort: Effort | undefined, kept?: string, app?: Family): string {
+  const shown = app && app !== r.family ? ` (app: ${NAME[app]})` : ''
+  return `${NAME[r.family]}${effort ? ` ${effort}` : ''}${shown}${kept ? ` (${kept})` : ''}${r.why ? ` · ${r.why}` : ''}`
 }
 
 // The person's own picks: a model of another family, or another effort, in the app's settings.
@@ -283,7 +285,7 @@ async function planTurn($: EngineInterface, e: { turnId: string; model: string; 
   const { route, kept } = settle(want, current, warm, await $.clock.now(), ttlMs)
   lastRoute = want
   const effort = typeof e.effort === 'string' && !effortIsPersons ? route.effort : undefined
-  show($, describe(route, effort ?? (typeof e.effort === 'string' ? (e.effort as Effort) : undefined), kept))
+  show($, describe(route, effort ?? (typeof e.effort === 'string' ? (e.effort as Effort) : undefined), kept, appFamily))
   return { skip: false, family: route.family, model: route.family === appFamily ? e.model : MODEL_ID[route.family], effort, engineModel: e.model }
 }
 
