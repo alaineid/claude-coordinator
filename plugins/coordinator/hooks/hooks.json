@@ -1,0 +1,13 @@
+{
+  "description": "Limits what the coordinator's subagents may run in Bash. Calls from the main session and from other agents pass untouched.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/guard.sh\"", "timeout": 10 }
+        ]
+      }
+    ]
+  }
+}

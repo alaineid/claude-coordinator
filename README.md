@@ -1,6 +1,6 @@
 # claude-coordinator
 
-A Claude Code plugin marketplace with one plugin, **coordinator**. It runs a batch of tickets (Azure DevOps, Jira, GitHub or pasted) in parallel workers. Given an epic, it picks the child tickets that are ready and won't conflict. Each worker has its own git worktree and branch, and the model is picked by difficulty. It opens one pull request per group, ready for review, on GitHub or Azure DevOps Repos.
+A Claude Code plugin marketplace with one plugin, **coordinator**. It runs a batch of tickets (Azure DevOps, Jira, GitHub or pasted) in parallel workers. Given an epic, it picks the child tickets that are ready and won't conflict. Each worker has its own git worktree and branch, and the model is picked by difficulty: Opus plans design-heavy groups and Sonnet builds them. It checks every result by the exit codes of its own runs, diagnoses failures before retrying, and sends risky groups to an independent reviewer. It opens one pull request per group, ready for review, on GitHub or Azure DevOps Repos.
 
 Install from GitHub (the repository is private, so this uses your own SSH access to it):
 

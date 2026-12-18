@@ -1,6 +1,8 @@
 # coordinator
 
-A Claude Code plugin that takes a batch of tickets, or an epic, and splits the work into groups that don't touch the same files. Given an epic, it picks the child tickets that are ready and won't conflict, and saves the rest for a later run. It runs each group in its own worker, all at the same time. Each worker has its own git worktree and branch. Each worker runs on Haiku, Sonnet, Opus or Fable, picked by how much judgment the hardest part of its work needs, at an effort level picked by how well tests would catch its mistakes. Most work goes to Sonnet or Opus; Fable is kept for work Opus can't do. The coordinator checks every result itself. After you approve, it opens one pull request per group, ready for review.
+A Claude Code plugin that takes a batch of tickets, or an epic, and splits the work into groups that don't touch the same files. Given an epic, it picks the child tickets that are ready and won't conflict, and saves the rest for a later run. It runs each group in its own worker, all at the same time. Each worker has its own git worktree and branch.
+
+Each group gets the model its hardest part needs: Sonnet for most work, Opus when the code itself is hard, Haiku for changes that don't alter behavior, and Fable only after Opus has failed. When the hard part is a design decision, Opus plans it and Sonnet builds it. A risky change doesn't get a bigger builder; it gets an independent review. The coordinator decides pass or fail from the exit codes of checks it runs itself, and diagnoses a failure before it retries. After you approve, it opens one pull request per group, ready for review.
 
 ## Where it works
 
@@ -52,22 +54,23 @@ You can also paste ticket text after the command. `AB#4512` and `PROJ-80` are ep
 - `--cap <tier>`: the highest tier any group may get, `light`, `standard`, `heavy` or `max` (default `max`). For example, `--cap heavy` never uses Fable.
 - `--base <branch>`: the branch the work starts from (default: the branch checked out).
 - `--target <branch>`: the branch the PRs go to. By default: the branch your CLAUDE.md or CONTRIBUTING names, else `--base`, else the checked-out branch if work gets merged into it (the default branch, `develop`, `release/*`), else the default branch. A session or feature branch such as `claude/…` is never a target.
-- `--sessions`: run each group as its own Claude Code session that you can open, watch and type into, instead of a subagent. See "Sessions instead of subagents".
+- `--review <policy>`: `risk` (default) reviews groups whose risk is critical (on Opus) or elevated (on Sonnet); `always` reviews every group; `off` reviews none, and marks critical groups unreviewed.
+- `--sessions`: run each group as its own Claude Code session that you can open, watch and type into, instead of a subagent. See "Sessions instead of subagents". Without it, the coordinator never starts sessions.
 
 What happens:
 
 1. **Preflight:** checks the repository, the base branch and the PR target. Works out the git host from the `origin` remote, and finds the build and test commands.
 2. **Tickets:** loads each ticket from its tracker. For an epic, it loads the epic's child tickets and their dependencies. A ticket that already has a branch or open PR is in flight, whatever the branch's naming scheme: it looks for the ticket's id in branch names, PRs and linked work.
-3. **Triage:** for an epic, picks the wave of tickets to run (see "Epics"). Finds the files each ticket will change, and the steps it needs in a shared environment (see "Shared environments"). Groups tickets that share files or depend on each other, then scores each group and picks its tier, model and effort. Tickets too vague to build, or that need a decision, are left out with a reason.
+3. **Triage:** for an epic, picks the wave of tickets to run (see "Epics"). Haiku explorers find the files each ticket will change, the tests around them, and the steps it needs in a shared environment (see "Shared environments"). It groups tickets that share files or depend on each other, then picks each group's model, effort and risk, and whether it gets an Opus plan and a review. Tickets too vague to build, or that need a decision, are left out with a reason.
 4. **You approve the plan.** Nothing starts before that. Approving it also lets the coordinator move the tickets to started and set up the PRs to close them (see "Ticket states").
-5. **Workers:** each group gets a worker in its own worktree and branch, up to `--parallel` at once. Branches follow your repo's naming rule if its CLAUDE.md or CONTRIBUTING sets one, else `coord/<ticket>-<title>`. As each worker starts, its tickets move to started.
-6. **Checks:** the coordinator confirms every branch's commits, reruns the build and tests itself, and reads the diff. It also checks the branch stayed in its files and doesn't conflict with the others. A group that fails gets one retry, one tier up.
+5. **Workers:** groups with an Opus plan get it first. Then each group gets a worker in its own worktree and branch, up to `--parallel` at once. Branches follow your repo's naming rule if its CLAUDE.md or CONTRIBUTING sets one, else `coord/<ticket>-<title>`. As each worker starts, its tickets move to started.
+6. **Checks:** the coordinator confirms every branch's commits, reruns the build and tests itself and decides from their exit codes, and reads the diff. It checks the branch stayed in its files and doesn't conflict with the others, and raises the risk if the diff touches risky paths or is large. A failed group is diagnosed and retried (up to twice). A risky group that passes gets an independent review, and one round of fixes if the reviewer asks for changes.
 7. **You choose what to publish.** If you want, it runs the shared-environment steps first. Then it pushes the branches you pick and opens PRs, ready for review, that link the tickets and close them on merge.
-8. **Summary:** one line per group, with how each ticket will close and any environment steps still to run. It offers to post the PR links on the tickets, to move tickets of failed groups back, and to remove the worktrees.
+8. **Summary:** one line per group, with how each ticket will close and any environment steps still to run. It writes the outcome log, and offers to post the PR links on the tickets, to move tickets of failed groups back, and to remove the worktrees.
 
 ## Sessions instead of subagents
 
-By default each worker is a subagent. You see it only through the coordinator, but it can run on any model and effort, works the same in the CLI and the desktop app, and the coordinator gets its report back to check, retry once a tier up and publish in the same run.
+By default each worker is a subagent. You see it only through the coordinator, but it can run on any model and effort, works the same in the CLI and the desktop app, and the coordinator gets its report back to check, review, retry and publish in the same run. Without `--sessions` it never starts sessions, tmux windows or terminal tabs, even in the desktop app.
 
 With `--sessions`, each group runs as its own session instead, so you can watch and steer it:
 
@@ -77,7 +80,7 @@ With `--sessions`, each group runs as its own session instead, so you can watch 
 | A terminal with tmux | A `claude` session in its own tmux window. If you're not already in tmux, the coordinator starts a detached tmux session and tells you to `tmux attach -t coord-<repo>`. | None on model or effort. Tell the coordinator when they're done. |
 | A terminal without tmux | A command per group for you to run | The same. |
 
-Each session asks for permissions like any session, so one may be waiting on you rather than working. Sessions aren't retried automatically. For a group that fails, the coordinator offers to send the failure to its session, and you can switch that session to a bigger model first.
+Each session asks for permissions like any session, so one may be waiting on you rather than working. Sessions aren't retried automatically. For a group that fails, the coordinator diagnoses it and offers to send the diagnosis to its session, and you can switch that session to a bigger model first. Reviews still run, and their findings can go to the session the same way. The hook that limits workers' git commands covers subagents only, so in a session those limits rest on the worker's instructions.
 
 ## Ticket states
 
@@ -138,27 +141,40 @@ The plugin uses the first tool available in your session:
 
 You sign in to each tool yourself (`gh auth login`, `az login`, connecting the MCP server in Claude). If nothing can reach a tracker, the coordinator asks you to paste the ticket text.
 
+## The team
+
+| Agent | Model | Does | Tools |
+|---|---|---|---|
+| Coordinator | Opus | Plans, picks models, checks results, publishes | All |
+| `explorer` | Haiku | Finds each ticket's files, tests, risky areas and build commands, for triage | Read only |
+| `architect` | Opus | Makes the design decisions for a group whose hard part is a decision, and writes a plan a Sonnet worker builds | Read only |
+| `worker` | Haiku, Sonnet, Opus or Fable | Builds one group in its own worktree and commits on its branch | All, with git limits |
+| `diagnoser` | Haiku, or Sonnet for risky work | Finds why a group failed, and whether the approach or only its execution was wrong | Read only |
+| `reviewer` | Opus for critical risk, Sonnet for elevated | Reviews a group's diff against its tickets, without seeing the worker's own account | Read only, plus read-only git |
+
+A hook in the plugin enforces the limits: workers can commit but can't push, pull, merge, rebase, reset `--hard`, tag, delete branches or worktrees, or open PRs, and the reviewer can run only read-only git commands. It applies only to these agents; your own session and other plugins' agents are untouched.
+
 ## How it picks the model and effort
 
-The model and the effort are picked separately. The model is how capable a worker must be to get the hardest part right. The effort is how much it thinks at each step. Size picks neither: a big group of routine work is routine work that takes longer. Nothing is added up into a total.
+The model is for how hard the work is. What a mistake would cost decides the review, not the model. Size decides neither: a big group of routine work is routine work that takes longer.
 
 **The models:**
 
 | Tier | Model | What it does well | Gets | Price per million tokens, in / out |
 |---|---|---|---|---|
 | Light | Haiku 5.5 | Fast and cheap; follows exact instructions, weak at judgment | Changes that leave behavior unchanged: docs, copy, config values, renames, typos | $0.10 / $0.50 |
-| Standard | Sonnet 5.5 | Everyday coding and long agentic work, when the approach is clear or there's a pattern to follow | Most tickets: features in a module or a few, endpoints, screens from existing components, bug fixes with a known cause, tests | $2 / $10 |
-| Heavy | Opus 5.5 | Judgment: designing an approach, finding root causes, keeping invariants across modules, care with security and data | A real design decision, a new subsystem, tricky logic, high stakes | $4 / $20 |
-| Max | Fable 5.2 | The strongest model, for problems at the edge of what any model can do; long, slow turns | Almost nothing up front: mostly the retry for work Opus failed | $8 / $40 |
+| Standard | Sonnet 5.5 | Everyday coding and long agentic work, when the approach is clear or there's a pattern or plan to follow | Most tickets, and the build of design-heavy groups that Opus planned | $2 / $10 |
+| Heavy | Opus 5.5 | Judgment: designing an approach, finding root causes, keeping invariants across modules | Groups whose hard part is the code itself: tricky logic, concurrency, unknown-cause bugs, cross-cutting refactors | $4 / $20 |
+| Max | Fable 5.2 | The strongest model; long, slow turns | Only work Opus already failed at | $8 / $40 |
 
 **The effort levels:**
 
 | Effort | What changes | For |
 |---|---|---|
 | low | Few tool calls, little deliberation | Mechanical edits |
-| medium | Routine implementation, ordinary checks | Clear changes that tests will check |
-| high | Thinks through the design and edge cases | Judgment work |
-| xhigh | Much more reasoning per step; slower and noticeably costlier | Hard work where a missed edge case would slip past the tests |
+| medium | Routine implementation, ordinary checks | Exact changes good tests check; the explorer and diagnoser |
+| high | Thinks through the design and edge cases | Every behavior change on Sonnet; all Opus and Fable work |
+| xhigh | Much more reasoning per step; slower and noticeably costlier | Only an Opus repair after a failure, or your choice |
 | max | No limit | Only if you set it at the plan checkpoint |
 
 **What it looks at.** It notes six things about each group, 0, 1 or 2, from the code. They show in the plan, so you can see why a group got its model:
@@ -174,21 +190,57 @@ The model and the effort are picked separately. The model is how capable a worke
 
 **The model**, first rule that fits:
 1. **Haiku** when the change leaves what the code does unchanged, with size, clarity and risk all 0. Haiku never gets a behavior change.
-2. **Fable** only when it expects Opus at `xhigh` to fail: no approach is known at all, or earlier attempts failed. The plan says why. Almost no group qualifies up front.
-3. **Opus** when difficulty, clarity or novelty is 2, or risk is 2. Risky work that is exact, copies a pattern and has good tests can stay on Sonnet.
-4. **Sonnet** for everything else. Most groups end up on Sonnet or Opus.
+2. **Fable** only after a focused attempt failed and a hard design or diagnosis is still open: normally the retry after Opus failed.
+3. **Opus** builds it when difficulty is 2: the hard part is the code itself.
+4. **Opus plans, Sonnet builds** when clarity or novelty is 2 and difficulty is below 2: the hard part is a decision, and the code after it is ordinary.
+5. **Sonnet** for everything else.
 
-**The effort:** Haiku starts at `low`, Sonnet at `medium`, Opus and Fable at `high`. It goes up one step when the test safety net is 2, since careful reasoning is then the only check, and a Sonnet group with risk 2 goes to `high`. It never goes above `xhigh` on its own, and Fable stays at `high` because its gains above that are uneven. `max` is never chosen automatically.
+The outcome log can nudge this: a kind of group that needed a stronger model in this repo before starts one tier up, and the plan says so.
 
-**Retries:** a failed group is retried once, one tier up: Haiku to Sonnet, Sonnet to Opus, Opus to Fable. That retry is where Fable is normally used. A Haiku worker that finds the work isn't mechanical stops and asks for a bigger model.
+**The effort:** Haiku at `low`; Sonnet at `high` for any behavior change, `medium` only for an exact change that good tests cover; Opus and Fable at `high`. It never picks `xhigh` up front (in AutoMode's measured runs, Sonnet at `xhigh` cost more and passed nothing more), only for an Opus repair. `max` is never chosen automatically.
 
-`--cap` is the ceiling, and a capped group is marked in the plan. The plan shows each group's points and the rule behind its model and effort, and you can change any of them before it starts.
+`--cap` is the ceiling for the worker, and `--cap standard` also drops the Opus plan. A capped group is marked in the plan. You can change any group's model, effort, plan or review before it starts.
 
 The coordinator itself always runs on Opus, whatever model your session uses, because these choices take judgment: in testing, a coordinator on Sonnet sent a behavior change to Haiku. To run it on Fable instead, change `model: opus` at the top of `skills/coordinate/SKILL.md`.
 
-Higher effort also uses more tokens. On a subscription, the prices show up as usage limits rather than charges.
+## Risk and the independent review
 
-To change the rules or the model for a tier, edit step 3 of `skills/coordinate/SKILL.md`. Models: `haiku`, `sonnet`, `opus`, `fable`. Effort: `low`, `medium`, `high`, `xhigh`, `max`.
+Each group's risk is `none`, `elevated` or `critical`, and it decides the review. It comes from two places, and it only goes up:
+
+- **The paths** the group will change, and then the paths it did change:
+
+  | Words in a folder or file name | Risk |
+  |---|---|
+  | `auth`, `oauth`, `login`, `session`, `credential`, `secret`, `crypto`, `permission`, `rbac`, `acl`, `sso`, `saml`, `jwt` | critical |
+  | `migrations`, `db/migrate`, `alembic`, `flyway`, `liquibase`, `db/schema`, `schema.prisma`, `schema.rb`, `*.sql` | critical |
+  | `api`, `proto`, `openapi`, `swagger`, `graphql`, `*.proto` | critical |
+  | `payments`, `billing`, `invoices`, `pii`, `gdpr` | critical |
+  | `helm`, `k8s`, `terraform`, `deploy`, `.github/workflows`, `azure-pipelines.yml`, `Dockerfile` | elevated |
+
+  A change there that leaves behavior unchanged, or an `api` folder only this repo uses, counts as elevated.
+- **The coordinator's reading**: auth logic, credentials, data migrations or deletes, public API or exported signatures, concurrency, payments or personal data, and anything your CLAUDE.md marks as sensitive are critical. After the work, a diff over 8 files or 400 lines, or a changed public signature, is at least elevated.
+
+With `--review risk` (the default), a critical group gets an Opus reviewer and an elevated group a Sonnet one, after its checks pass. The reviewer gets the tickets, their acceptance criteria, the changes the worker was told not to make, and the coordinator's own check results, but not the worker's account of its work: it judges from the diff and the code. It reports blockers, majors and minors, each a defect or a gap. Blocker or major defects get one round of fixes by a worker on the group's model, then the checks and the review run again. A group the reviewer still rejects isn't offered for publishing. The verdict and notes go in the PR description.
+
+## Checks, diagnosis and retries
+
+The coordinator runs every build, lint and test command itself in each worker's worktree, and pass or fail comes from their exit codes, never from a worker's report. Output goes to a log, so only the exit code and the end of it reach the coordinator. A failure a worker calls pre-existing counts only once the coordinator has seen it fail the same way on the base commit.
+
+A failed group goes to the diagnoser first:
+
+| Diagnosis | What happens |
+|---|---|
+| Environment (missing tool, package, service, credential) | No retry; you're told what's missing |
+| Flaky | The check runs once more |
+| Pre-existing | Confirmed on the base commit, then the group passes with a note |
+| A defect, approach sound | A repair on the same model, one effort step up |
+| A defect with the wrong approach, or unknown | A fresh worker one tier up, told what failed and what not to repeat |
+
+At most two retries per group, never above `--cap`. That retry ladder is where Fable is normally used.
+
+## The outcome log
+
+After each run, the coordinator writes one line per group to `.git/coordinator/outcomes.jsonl` in the repository (the common `.git` folder, so all worktrees share it): the tickets, the area of the code, the kind of work, the points, risk, model and effort of each attempt, the diagnosis of any failure, the review verdict, and the result. It's never committed or sent anywhere. The next plan reads it, shows the repo's record in one line, and starts a kind of group one tier up where that kind needed a stronger model before. Delete the file to reset it.
 
 ## What it never does
 
@@ -198,6 +250,9 @@ To change the rules or the model for a tier, edit step 3 of `skills/coordinate/S
 - Change a ticket beyond what the approved plan lists (started when work begins, closed on merge) without your yes.
 - Let a worker deploy to, export from, test against or read secrets for a shared environment. Those steps run only with your yes.
 - Put secrets in a worker brief, a command line, a commit or a PR.
+- Start sessions, tmux windows or terminal tabs, unless you pass `--sessions`.
+- Let a worker push, merge, rebase or open a PR: a hook blocks it.
+- Treat a failed check as passed on a worker's or a reviewer's word.
 
 ## Good to know
 
@@ -205,4 +260,5 @@ To change the rules or the model for a tier, edit step 3 of `skills/coordinate/S
 - Workers read your CLAUDE.md files like any session, so your rules apply to them, such as building with zero warnings before a commit. Two kinds of rules are left to the coordinator: changes to tickets, and steps in a shared environment.
 - "No conflicts" is a prediction from the files the coordinator expects each ticket to change. If two branches end up touching the same file, the coordinator reports whether they conflict.
 - Claude Code keeps a worktree that has changes until its periodic cleanup. The coordinator offers to remove the ones it pushed. Their branches stay.
-- Every worker is a full session's worth of usage, and Fable workers cost the most. `--parallel`, `--cap` and the plan checkpoint are how you control that.
+- Every worker is a full session's worth of usage, and Fable workers cost the most. Explorers and diagnosers run on Haiku and cost little; architects and reviews add an Opus or Sonnet pass to the groups that need them. `--parallel`, `--cap`, `--review` and the plan checkpoint are how you control that.
+- Ideas taken from [AutoMode](https://github.com/mralexivy/AutoMode) (MIT, by Alex Ivy): picking the model by difficulty and the review by risk, the risk rules on file paths, the Opus-plans-Sonnet-builds split, the reviewer that never sees the builder's account, pass or fail from exit codes, diagnosing before retrying, and learning from past outcomes. AutoMode itself routes every prompt of a chat, which needs a mod; this plugin doesn't do that.
