@@ -1,13 +1,20 @@
 {
-  "description": "Limits what the coordinator's subagents may run in Bash. Calls from the main session and from other agents pass untouched.",
+  "description": "Limits what the coordinator's subagents may run in Bash (guard.sh), and routes each prompt of the main chat to Haiku, Sonnet or Opus (router.ts).",
   "hooks": {
     "PreToolUse": [
       {
         "matcher": "Bash",
         "hooks": [
-          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/guard.sh\"", "timeout": 10 }
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/guard.sh\"",
+            "timeout": 10
+          }
         ]
       }
     ]
-  }
+  },
+  "modules": [
+    "./router.ts"
+  ]
 }

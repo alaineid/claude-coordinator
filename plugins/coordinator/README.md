@@ -4,6 +4,8 @@ A Claude Code plugin that takes a batch of tickets, or an epic, and splits the w
 
 Each group gets the model its hardest part needs: Sonnet for most work, Opus when the code itself is hard, Haiku for changes that don't alter behavior, and Fable only after Opus has failed. When the hard part is a design decision, Opus plans it and Sonnet builds it. A risky change doesn't get a bigger builder; it gets an independent review. The coordinator decides pass or fail from the exit codes of checks it runs itself, and diagnoses a failure before it retries. After you approve, it opens one pull request per group, ready for review.
 
+It also routes your everyday chat: for each prompt you type, a quick Haiku call picks Haiku, Sonnet or Opus and an effort level, and the prompt runs there. See "Chat routing".
+
 ## Where it works
 
 Claude Code: the CLI and the Code tab of the Claude desktop app. Both use the same installed plugins. It does not work in regular Claude chat, and cloud sessions don't load plugins installed on your machine.
@@ -242,6 +244,32 @@ At most two retries per group, never above `--cap`. That retry ladder is where F
 
 After each run, the coordinator writes one line per group to `.git/coordinator/outcomes.jsonl` in the repository (the common `.git` folder, so all worktrees share it): the tickets, the area of the code, the kind of work, the points, risk, model and effort of each attempt, the diagnosis of any failure, the review verdict, and the result. It's never committed or sent anywhere. The next plan reads it, shows the repo's record in one line, and starts a kind of group one tier up where that kind needed a stronger model before. Delete the file to reset it.
 
+## Chat routing
+
+Outside the coordinator, the plugin routes each prompt of the main chat. A short Haiku call (well under a cent) reads your prompt and the start of the last reply, and picks the model and effort by the same rules the coordinator uses for workers: Haiku for answers and edits that need no judgment, Sonnet for most real work, Opus when the hard part is judgment. Risky work (credentials, migrations, concurrency, public APIs, payments) gets at least Sonnet at high effort. The status line shows the route and why, such as `route: Sonnet high · fix one function`.
+
+| You type | What runs |
+|---|---|
+| A new prompt | The judge's route |
+| A short follow-up (`ok`, `go ahead`, `continue`) | The same route as the last prompt, without asking the judge |
+| A slash command or skill, such as `/coordinator:coordinate` | Its own model; short replies to it (approving its plan) too |
+| Anything a subagent runs | Its own model: routing never touches subagents, so the coordinator's workers keep the model it picked |
+
+Each model keeps its own prompt cache, so moving a long conversation to another model means writing all of it into that model's cache first. Moving up to a stronger model always happens. Moving down happens only when the turn, estimated from its effort, costs less on the cheaper model, cache write included: down to Haiku almost always pays, while down from Opus to Sonnet pays only while the conversation is short or Opus's cache has gone cold. Otherwise the prompt stays on the current model at the lower effort, and the status line says so.
+
+`/route` controls it:
+
+| Command | What it does |
+|---|---|
+| `/route` or `/route status` | Whether routing is on, the context size, and the last prompts' routes and reasons |
+| `/route off` | Every prompt runs on the session's own model and effort, here and in new sessions |
+| `/route on` | Back to judging each prompt, here and in new sessions |
+| `/route opus [effort]` (or `haiku`, `sonnet`) | Every prompt in this session runs on that model, at that effort (`high` by default; `low` for Haiku) |
+
+Routing is on until you turn it off. Choosing a model yourself (`/model`, or another model in the app's picker) pauses it for that session, and setting the effort yourself (`/effort`) keeps your effort for that session; `/route on` hands both back. A session on Fable, or any model other than Haiku, Sonnet or Opus, isn't routed. If the judge doesn't answer, the prompt keeps the last route, or Sonnet at high effort.
+
+Routing runs as a hooks module (`hooks/router.ts`), which works in the CLI and the desktop app's Code tab.
+
 ## What it never does
 
 - Push to the base branch, merge a PR, force-push, delete a branch or rewrite history.
@@ -253,6 +281,7 @@ After each run, the coordinator writes one line per group to `.git/coordinator/o
 - Start sessions, tmux windows or terminal tabs, unless you pass `--sessions`.
 - Let a worker push, merge, rebase or open a PR: a hook blocks it.
 - Treat a failed check as passed on a worker's or a reviewer's word.
+- Change the model of a subagent or a slash command when routing the chat, or pick `xhigh` or `max` effort for a prompt unless you pin it.
 
 ## Good to know
 
@@ -261,4 +290,4 @@ After each run, the coordinator writes one line per group to `.git/coordinator/o
 - "No conflicts" is a prediction from the files the coordinator expects each ticket to change. If two branches end up touching the same file, the coordinator reports whether they conflict.
 - Claude Code keeps a worktree that has changes until its periodic cleanup. The coordinator offers to remove the ones it pushed. Their branches stay.
 - Every worker is a full session's worth of usage, and Fable workers cost the most. Explorers and diagnosers run on Haiku and cost little; architects and reviews add an Opus or Sonnet pass to the groups that need them. `--parallel`, `--cap`, `--review` and the plan checkpoint are how you control that.
-- Ideas taken from [AutoMode](https://github.com/mralexivy/AutoMode) (MIT, by Alex Ivy): picking the model by difficulty and the review by risk, the risk rules on file paths, the Opus-plans-Sonnet-builds split, the reviewer that never sees the builder's account, pass or fail from exit codes, diagnosing before retrying, and learning from past outcomes. AutoMode itself routes every prompt of a chat, which needs a mod; this plugin doesn't do that.
+- Ideas taken from [AutoMode](https://github.com/mralexivy/AutoMode) (MIT, by Alex Ivy): picking the model by difficulty and the review by risk, the risk rules on file paths, the Opus-plans-Sonnet-builds split, the reviewer that never sees the builder's account, pass or fail from exit codes, diagnosing before retrying, and learning from past outcomes, and for chat routing, the Haiku judge, the risk and follow-up patterns, and pausing when you pick a model yourself. AutoMode does more for the chat than this plugin: it also keeps the prompt cache warm, compacts with Haiku and learns its routing priors.
