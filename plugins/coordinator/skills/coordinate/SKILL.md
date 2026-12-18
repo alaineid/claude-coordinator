@@ -128,36 +128,49 @@ If no ticket can go in the wave, say why and stop.
 - A small addition to a shared file (a route table, a DI registration, a changelog, a package or project manifest) is not by itself a reason to merge two groups. Keep them apart and mark that file in the plan as a likely merge conflict.
 - If a group grows past about 4 tickets, say so in the plan: the batch may not split well.
 
-**Score each group** on six points, 0, 1 or 2 each. Score the group as a whole: several tickets in one group count toward Size. Base each score on what you read in the code, not only on the ticket text.
+**Pick each group's model and effort.** The model is how capable a worker must be to get the hardest part right. The effort is how much it thinks at each step. Pick them separately, from what you read in the code, not only from the ticket text. Size picks neither: a large group of routine work is routine work that takes longer.
+
+The models, from cheapest to strongest:
+
+| Tier | Model | What it does well | Give it | Price per million tokens, in / out |
+|---|---|---|---|---|
+| Light | `haiku` (Haiku 5.5) | Fast and cheap. Follows exact instructions well; weak at judgment. | Changes that leave behavior unchanged: docs, comments, copy and messages, config values, renames, typo fixes. | $0.10 / $0.50 |
+| Standard | `sonnet` (Sonnet 5.5) | Strong at everyday coding and long agentic work. Reliable when the approach is clear from the ticket or the code, or there's a pattern to follow. | Most tickets: features in one or a few modules, endpoints, screens built from existing components, bug fixes with a known cause, tests, a well-known library used the standard way. Large changes too, when they're routine. | $2 / $10 |
+| Heavy | `opus` (Opus 5.5) | Judgment. Designs an approach, finds root causes, keeps invariants across modules, careful with security and data. | Work with a real design decision, a new subsystem or pattern, tricky logic, or high stakes. | $4 / $20 |
+| Max | `fable` (Fable 5.2) | The strongest model, for problems at the edge of what any model can do. Long, slow turns. | Almost nothing up front. It is mostly the retry for work Opus failed (step 6). | $8 / $40 |
+
+The effort levels:
+
+| Effort | What changes | For |
+|---|---|---|
+| `low` | Few tool calls, little deliberation, terse. | Mechanical edits. |
+| `medium` | Routine implementation with ordinary checks. | Clear changes where tests catch mistakes. |
+| `high` | Thinks through the design and the edge cases. | Judgment work; the floor for anything intelligence-sensitive. |
+| `xhigh` | Much more reasoning per step. Slower, and costs noticeably more. | Hard work where a missed edge case would slip past the tests. |
+| `max` | No limit. | Only when the user sets it at the plan checkpoint. Never chosen by you. |
+
+**Note what the code shows**, 0, 1 or 2 each, for the group as a whole. These go in the plan, so the user can see why a group got its model.
 
 | Point | 0 | 1 | 2 |
 |---|---|---|---|
 | **S**ize | One file, a small change | A few files in one module, or 2 tickets | Several modules or layers, or 3 or more tickets |
-| **C**larity | The exact change is given: acceptance criteria, repro steps or expected output | The goal is clear, the approach is open | Gaps a worker can fill from the code, or a technical design decision to make |
+| **C**larity | The exact change is given: acceptance criteria, repro steps or expected output | The goal is clear and the code shows how: gaps a worker can fill by following what is there | A technical design decision with real trade-offs that the ticket and the code leave open |
 | **R**isk, if it goes wrong | Docs, comments, tests, copy, config values | Ordinary application logic | Security or auth, money, data or schema migrations, a public API or contract, a hot performance path |
-| **N**ovelty | Copies a pattern already in the repo | Adapts a pattern | No precedent in the repo: a new pattern, library or subsystem |
+| **N**ovelty | Copies a pattern already in the repo | Adapts a pattern, or uses a well-known library the standard way | A new subsystem or pattern with no precedent in the repo, which later work will build on |
 | **T**est safety net | Good tests cover the area and run fast | Some tests | No tests, or hard to test: UI, timing, external services, infrastructure |
 | **D**ifficulty | Mechanical | Ordinary logic | Tricky logic: concurrency, state machines, algorithms, a bug with no known cause, a cross-cutting refactor |
 
-**Pick the tier from the total** (0 to 12):
+**Pick the model**, taking the first rule that fits:
+1. **Light** when the change leaves what the code does unchanged, and Size, Clarity and Risk are all 0. Any change to behavior, however small, is at least Standard.
+2. **Max** only when you expect Opus at `xhigh` to fail: after reading the code, no approach is known at all (not merely nothing like it in this repo), or the ticket says earlier attempts failed. Say in the plan what makes it that hard. Expect almost no group to qualify on the first try.
+3. **Heavy** when Difficulty, Clarity or Novelty is 2, or Risk is 2. A group with Risk 2 can stay Standard when the change is exact (Clarity 0), copies a pattern already in the repo (Novelty 0) and good tests cover it (Test safety net 0).
+4. **Standard** for everything else.
 
-| Total | Tier | Model | Base effort |
-|---|---|---|---|
-| 0–2 | Light | `haiku` | `low` |
-| 3–5 | Standard | `sonnet` | `medium` |
-| 6–8 | Heavy | `opus` | `high` |
-| 9–12 | Max | `fable` | `high` |
+Expect most groups to be Standard or Heavy. `--cap` is the ceiling: never pick a tier above it. When the rules asked for more, mark the group "capped" in the plan and say what that risks.
 
-**Then apply these rules, in order:**
-1. Light is only for changes that leave what the code does unchanged: docs, comments, copy and messages, config values, renames, typo fixes. It also needs Size, Clarity and Risk all at 0. Any change to behavior, however small, is at least Standard.
-2. Risk 2 makes the group at least Heavy.
-3. Risk 2 together with Clarity 2 makes the group Max.
-4. Max is for broad or open-ended work. When the total alone points to Max but Size and Clarity are both below 2, the work is small and hard rather than broad: use Heavy, and raise its effort one step.
-5. `--cap` is the ceiling: never pick a tier above it. When the rules asked for more, mark the group "capped" in the plan and say what that risks.
+**Pick the effort:** start at `low` for Haiku, `medium` for Sonnet, `high` for Opus and `high` for Fable. Raise it one step when the Test safety net is 2: with weak tests, careful reasoning is the only check. Also raise a Standard group that has Risk 2 to `high`. Never go above `xhigh`. Fable stays at `high`: its gains above `high` are uneven while the cost rises, so `xhigh` is the user's call. Never choose `max` yourself; use it only for a group the user sets to `max` at the plan checkpoint.
 
-**Pick the effort:** start from the tier's base effort. Raise it one step (`low` → `medium` → `high` → `xhigh`) when Clarity or Test safety net scores 2: open requirements and mistakes that tests won't catch both call for more careful reasoning. Max (Fable) is the exception: it stays at `high`. On Fable, the gains above `high` are uneven while the cost rises, so `xhigh` is the user's call. When Clarity or Test safety net scores 2 on a Max group, say in the plan that the user can raise it to `xhigh`. Never choose `max` yourself; use it only for a group the user sets to `max` at the plan checkpoint.
-
-Each step up costs more. Per token, Sonnet costs about 20 times Haiku, Opus about twice Sonnet, and Fable about twice Opus; higher effort also spends more tokens, and Fable's turns run longer. Keep this in mind when you explain a tier.
+Higher effort spends more tokens, and Fable's turns run longest. Keep the prices in mind when you explain a choice.
 
 **Name a branch** for each group. If the repo sets a rule for branch names (its CLAUDE.md or CONTRIBUTING), follow it, with the first ticket's id and a short title. Otherwise use `coord/<first ticket id>-<short-title>`, lowercase, words joined by `-` (for example `coord/ab1234-fix-login-timeout`, `coord/proj-123-add-export`). Either way the name holds the ticket's id, which is how a later run finds it (step 2). Check the name is free: `git rev-parse --verify --quiet refs/heads/<name>` must print nothing.
 
@@ -166,7 +179,7 @@ The number of workers is the number of groups. At most `--parallel` run at once;
 ## 4. Checkpoint: the plan
 
 Before any worker starts, send the plan to the user as a message of its own: visible text, not only in your reasoning or inside a tool call. This holds even when the user's request already approves the plan; then say it is pre-approved and go on to step 5. The plan shows:
-- A table: group, tickets (id and title), scores (for example `S1 C0 R2 N1 T1 D2 = 7`), tier, model and effort, why (the rule or the points that decided it, in a few words), expected files, branch, risks or notes.
+- A table: group, tickets (id and title), scores (for example `S1 C0 R2 N1 T1 D2`), tier, model and effort, why (the rule that decided the model and the effort, in a few words), expected files, branch, risks or notes.
 - The tickets left out, each with its reason.
 - In epic mode: the epic (id and title) and how many children it has; then, below the table, the tickets waiting for a later wave, each with its reason, and the ones set aside (done, someone on it, in flight, left out) with theirs. When many share a reason, put them on one line.
 - The base branch and commit, the build and test commands, how many workers run at once, and the cap if one is set.
@@ -195,7 +208,7 @@ Start the first `--parallel` groups in one message so they run at the same time.
 Tickets:
 <for each ticket: id, title, source and link, then the full text: description, acceptance criteria, repro steps>
 
-Tier: <Light | Standard | Heavy | Max> (<model>, effort <effort>), scores <S.. C.. R.. N.. T.. D.. = total>
+Tier: <Light | Standard | Heavy | Max> (<model>, effort <effort>), scores <S.. C.. R.. N.. T.. D..>
 Base commit: <sha> (branch <base>)
 Create branch: <branch name>
 Expected files: <list>

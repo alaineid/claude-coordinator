@@ -1,6 +1,6 @@
 # coordinator
 
-A Claude Code plugin that takes a batch of tickets, or an epic, and splits the work into groups that don't touch the same files. Given an epic, it picks the child tickets that are ready and won't conflict, and saves the rest for a later run. It runs each group in its own worker, all at the same time. Each worker has its own git worktree and branch. It runs on Haiku, Sonnet, Opus or Fable at an effort level picked from a score of the group's size, clarity, risk, novelty, test coverage and difficulty. The coordinator checks every result itself. After you approve, it opens one pull request per group, ready for review.
+A Claude Code plugin that takes a batch of tickets, or an epic, and splits the work into groups that don't touch the same files. Given an epic, it picks the child tickets that are ready and won't conflict, and saves the rest for a later run. It runs each group in its own worker, all at the same time. Each worker has its own git worktree and branch. Each worker runs on Haiku, Sonnet, Opus or Fable, picked by how much judgment the hardest part of its work needs, at an effort level picked by how well tests would catch its mistakes. Most work goes to Sonnet or Opus; Fable is kept for work Opus can't do. The coordinator checks every result itself. After you approve, it opens one pull request per group, ready for review.
 
 ## Where it works
 
@@ -140,42 +140,55 @@ You sign in to each tool yourself (`gh auth login`, `az login`, connecting the M
 
 ## How it picks the model and effort
 
-The coordinator scores each group 0, 1 or 2 on six points, from what it reads in the code:
+The model and the effort are picked separately. The model is how capable a worker must be to get the hardest part right. The effort is how much it thinks at each step. Size picks neither: a big group of routine work is routine work that takes longer. Nothing is added up into a total.
+
+**The models:**
+
+| Tier | Model | What it does well | Gets | Price per million tokens, in / out |
+|---|---|---|---|---|
+| Light | Haiku 5.5 | Fast and cheap; follows exact instructions, weak at judgment | Changes that leave behavior unchanged: docs, copy, config values, renames, typos | $0.10 / $0.50 |
+| Standard | Sonnet 5.5 | Everyday coding and long agentic work, when the approach is clear or there's a pattern to follow | Most tickets: features in a module or a few, endpoints, screens from existing components, bug fixes with a known cause, tests | $2 / $10 |
+| Heavy | Opus 5.5 | Judgment: designing an approach, finding root causes, keeping invariants across modules, care with security and data | A real design decision, a new subsystem, tricky logic, high stakes | $4 / $20 |
+| Max | Fable 5.2 | The strongest model, for problems at the edge of what any model can do; long, slow turns | Almost nothing up front: mostly the retry for work Opus failed | $8 / $40 |
+
+**The effort levels:**
+
+| Effort | What changes | For |
+|---|---|---|
+| low | Few tool calls, little deliberation | Mechanical edits |
+| medium | Routine implementation, ordinary checks | Clear changes that tests will check |
+| high | Thinks through the design and edge cases | Judgment work |
+| xhigh | Much more reasoning per step; slower and noticeably costlier | Hard work where a missed edge case would slip past the tests |
+| max | No limit | Only if you set it at the plan checkpoint |
+
+**What it looks at.** It notes six things about each group, 0, 1 or 2, from the code. They show in the plan, so you can see why a group got its model:
 
 | Point | 0 | 1 | 2 |
 |---|---|---|---|
 | Size | One file, a small change | A few files in one module, or 2 tickets | Several modules or layers, or 3+ tickets |
-| Clarity | The exact change is given | Goal clear, approach open | Gaps the code can answer, or a technical design decision |
+| Clarity | The exact change is given | Goal clear, and the code shows how | A design decision with real trade-offs left open |
 | Risk | Docs, tests, copy, config values | Ordinary logic | Security, money, data or schema migrations, public APIs, hot paths |
-| Novelty | Copies an existing pattern | Adapts a pattern | No precedent in the repo |
+| Novelty | Copies an existing pattern | Adapts a pattern, or uses a well-known library the standard way | A new subsystem or pattern later work will build on |
 | Test safety net | Good, fast tests | Some tests | None, or hard to test |
 | Difficulty | Mechanical | Ordinary logic | Concurrency, algorithms, unknown-cause bugs, cross-cutting refactors |
 
-The total (0 to 12) picks the tier:
+**The model**, first rule that fits:
+1. **Haiku** when the change leaves what the code does unchanged, with size, clarity and risk all 0. Haiku never gets a behavior change.
+2. **Fable** only when it expects Opus at `xhigh` to fail: no approach is known at all, or earlier attempts failed. The plan says why. Almost no group qualifies up front.
+3. **Opus** when difficulty, clarity or novelty is 2, or risk is 2. Risky work that is exact, copies a pattern and has good tests can stay on Sonnet.
+4. **Sonnet** for everything else. Most groups end up on Sonnet or Opus.
 
-| Total | Tier | Model | Base effort | Typical work |
-|---|---|---|---|---|
-| 0–2 | Light | Haiku 5.5 | low | Typos, copy, config values, renames, docs |
-| 3–5 | Standard | Sonnet 5.5 | medium | A bug fix or small feature in one module |
-| 6–8 | Heavy | Opus 5.5 | high | Cross-module changes, security-sensitive code, tricky logic |
-| 9–12 | Max | Fable 5.2 | high | Risky, unclear, cross-cutting work with little test coverage |
+**The effort:** Haiku starts at `low`, Sonnet at `medium`, Opus and Fable at `high`. It goes up one step when the test safety net is 2, since careful reasoning is then the only check, and a Sonnet group with risk 2 goes to `high`. It never goes above `xhigh` on its own, and Fable stays at `high` because its gains above that are uneven. `max` is never chosen automatically.
 
-Rules that override the total:
-- Light only for changes that leave what the code does unchanged (docs, copy, config values, renames, typos), with size, clarity and risk all 0. Haiku never gets a behavior change, or anything ambiguous or risky.
-- Risk 2 means at least Heavy. Risk 2 with clarity 2 means Max.
-- Max is for broad or open-ended work. Small but hard work (size and clarity below 2) gets Heavy at one step more effort instead of Fable.
-- Effort goes up one step (to at most `xhigh`) when clarity or the test safety net scores 2, except on Fable: it stays at `high`, since its gains above `high` are uneven. The plan says when you might raise a Fable group to `xhigh`.
-- `max` effort is never chosen automatically. Set it on a group at the plan checkpoint if you want it.
-- `--cap` is the ceiling. A capped group is marked in the plan.
-- A failed group is retried once, one tier up. A Light worker that finds the work isn't mechanical stops and asks for a bigger model.
+**Retries:** a failed group is retried once, one tier up: Haiku to Sonnet, Sonnet to Opus, Opus to Fable. That retry is where Fable is normally used. A Haiku worker that finds the work isn't mechanical stops and asks for a bigger model.
 
-The plan shows each group's scores and why it got its tier, and you can change any group's tier, model or effort before it starts.
+`--cap` is the ceiling, and a capped group is marked in the plan. The plan shows each group's points and the rule behind its model and effort, and you can change any of them before it starts.
 
-The coordinator itself always runs on Opus, whatever model your session uses, because scoring takes judgment: in testing, a coordinator on Sonnet sent a behavior change to Haiku. To run it on Fable instead, change `model: opus` at the top of `skills/coordinate/SKILL.md`.
+The coordinator itself always runs on Opus, whatever model your session uses, because these choices take judgment: in testing, a coordinator on Sonnet sent a behavior change to Haiku. To run it on Fable instead, change `model: opus` at the top of `skills/coordinate/SKILL.md`.
 
-Price per million tokens (input / output): Haiku 5.5 $0.10 / $0.50, Sonnet 5.5 $2 / $10, Opus 5.5 $4 / $20, Fable 5.2 $8 / $40. Higher effort also uses more tokens. On a subscription, these show up as usage limits rather than charges.
+Higher effort also uses more tokens. On a subscription, the prices show up as usage limits rather than charges.
 
-To change the rubric, the thresholds or the model for a tier, edit step 3 of `skills/coordinate/SKILL.md`. Models: `haiku`, `sonnet`, `opus`, `fable`. Effort: `low`, `medium`, `high`, `xhigh`, `max`.
+To change the rules or the model for a tier, edit step 3 of `skills/coordinate/SKILL.md`. Models: `haiku`, `sonnet`, `opus`, `fable`. Effort: `low`, `medium`, `high`, `xhigh`, `max`.
 
 ## What it never does
 
