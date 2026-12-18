@@ -1,6 +1,6 @@
 {
   "name": "coordinator",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "Takes a batch of tickets or an epic (Azure DevOps, Jira, GitHub or pasted). For an epic, picks the child tickets that are ready and won't conflict. Splits the work into independent groups and picks each group's model by how hard its work is (Opus plans design-heavy groups for Sonnet to build). Runs the groups in parallel workers on their own git worktrees, decides pass or fail from its own checks' exit codes, diagnoses failures before retrying, sends risky groups to an independent reviewer, and opens one pull request per group on GitHub or Azure DevOps Repos. Also routes each prompt of the main chat to Haiku, Sonnet or Opus with a quick Haiku judge (/route on|off|status).",
   "author": {
     "name": "Alain Eid"

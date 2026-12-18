@@ -29,7 +29,7 @@ Options that may appear in the input:
 - `--cap <tier>`: the highest tier any group may get: `light`, `standard`, `heavy` or `max`. Default `max` (no cap).
 - `--base <branch>`: the branch the work starts from. Default: the branch checked out now.
 - `--target <branch>`: the branch the PRs go to. Default: worked out in step 1.
-- `--review <policy>`: which groups get an independent review. `risk` (default): groups whose risk is critical (an Opus reviewer) or elevated (a Sonnet reviewer). `always`: every group (Sonnet, or Opus when critical). `off`: none; critical groups are then marked unreviewed in the plan and their PRs.
+- `--review <policy>`: which groups get an independent review. `risk` (default): groups whose risk is critical (an Opus reviewer) or elevated (a Sonnet reviewer). `always`: every group (Sonnet, or Opus when critical). The reviewer's effort follows the group's risk and the size of its diff (step 6). `off`: none; critical groups are then marked unreviewed in the plan and their PRs.
 - `--sessions`: run each group as its own Claude Code session that the user can open, watch and type into, instead of a subagent. See step 5.
 
 There are two checkpoints where you stop and wait for the user: the plan (step 4) and publishing (step 7). Never skip either, even when the work looks obvious.
@@ -210,7 +210,7 @@ The number of workers is the number of groups. At most `--parallel` run at once;
 ## 4. Checkpoint: the plan
 
 Before any worker starts, send the plan to the user as a message of its own: visible text, not only in your reasoning or inside a tool call. This holds even when the user's request already approves the plan; then say it is pre-approved and go on to step 5. The plan shows:
-- A table: group, tickets (id and title), scores (for example `S1 C0 R2 N1 T1 D2`), tier, model and effort (with "+ Opus plan" where an architect plans first), why (the rule that decided the model and the effort, in a few words), risk with its reasons, review (none, Sonnet or Opus), expected files, branch, notes.
+- A table: group, tickets (id and title), scores (for example `S1 C0 R2 N1 T1 D2`), tier, model and effort (with "+ Opus plan" where an architect plans first), why (the rule that decided the model and the effort, in a few words), risk with its reasons, review (none, or the reviewer's model and effort, such as "Sonnet medium"), expected files, branch, notes.
 - This repo's record from the outcome log, in one line, if there is one (for example "12 groups so far: Sonnet passed 8 of 9 first time, Opus 3 of 3"), and any group whose tier it changed.
 - The tickets left out, each with its reason.
 - In epic mode: the epic (id and title) and how many children it has; then, below the table, the tickets waiting for a later wave, each with its reason, and the ones set aside (done, someone on it, in flight, left out) with theirs. When many share a reason, put them on one line.
@@ -317,7 +317,17 @@ At most two retries per group, and never a tier above `--cap`: mark it "capped" 
 
 ### Independent review
 
-A group gets a review when its risk asks for one under `--review` (step 4): critical risk → `model: opus`; elevated, or any group under `--review always` → `model: sonnet`; `effort: high` either way. The model isn't limited by `--cap`. Start `coordinator:reviewer` with the tickets and their acceptance criteria, the changes the brief forbade (its "Do not touch" list and the architect's FORBIDDEN list), your own check results with exit codes, the changed files, the base commit, the worktree path, and the risk reasons. Never give it the worker's report or notes: it judges from the diff and the code.
+A group gets a review when its risk asks for one under `--review` (step 4): critical risk → `model: opus`; elevated, or any group under `--review always` → `model: sonnet`; and pick the effort from the table below. The model isn't limited by `--cap`.
+
+| Group | Reviewer | Effort |
+|---|---|---|
+| Critical risk | Opus | `high` |
+| Elevated, and the diff is over about 150 changed lines or spans several modules | Sonnet | `high` |
+| Elevated, small diff in one module | Sonnet | `medium` |
+| Reviewed only because of `--review always`, tiny change (a few lines, docs or copy) | Sonnet | `low` |
+| Reviewed only because of `--review always`, anything else | Sonnet | `medium` |
+
+Measure the diff with `git diff --shortstat <base sha>...<branch>`. Never pick above `high` unless the user asks. A re-review after a fix round keeps the same effort. Start `coordinator:reviewer` with the tickets and their acceptance criteria, the changes the brief forbade (its "Do not touch" list and the architect's FORBIDDEN list), your own check results with exit codes, the changed files, the base commit, the worktree path, and the risk reasons. Never give it the worker's report or notes: it judges from the diff and the code.
 
 - **approve** or **approve_with_notes**: passed. The notes go in the PR description.
 - **changes_required**: one fix round. Remove the worktree as for a Repair, and start a worker on the group's model and effort in **Review fixes** mode, with each blocker and major defect in its brief. Then run the checks again (items 1 to 5) and review again with the same reviewer model. If the reviewer still requires changes, the group's status is "review failed": don't suggest publishing it, and show the user the findings.
